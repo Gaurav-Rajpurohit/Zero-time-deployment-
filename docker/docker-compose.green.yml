@@ -1,0 +1,147 @@
+version: '3.8'
+
+services:
+  postgres-green:
+    image: postgres:15-alpine
+    container_name: postgres-green
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres123
+      POSTGRES_DB: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data_green:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/init-db.sh
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - taskmanager-green-net
+
+  auth-service-green:
+    build:
+      context: ../services/auth-service
+      dockerfile: Dockerfile
+    container_name: auth-service-green
+    environment:
+      - PORT=5001
+      - NODE_ENV=production
+      - DB_HOST=postgres-green
+      - DB_PORT=5432
+      - DB_NAME=auth_db
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres123
+      - JWT_SECRET=your_super_secret_jwt_key_change_in_production
+      - JWT_EXPIRES_IN=24h
+    depends_on:
+      postgres-green:
+        condition: service_healthy
+    networks:
+      - taskmanager-green-net
+
+  user-service-green:
+    build:
+      context: ../services/user-service
+      dockerfile: Dockerfile
+    container_name: user-service-green
+    environment:
+      - PORT=5002
+      - NODE_ENV=production
+      - DB_HOST=postgres-green
+      - DB_PORT=5432
+      - DB_NAME=user_db
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres123
+      - JWT_SECRET=your_super_secret_jwt_key_change_in_production
+    depends_on:
+      postgres-green:
+        condition: service_healthy
+    networks:
+      - taskmanager-green-net
+
+  task-service-green:
+    build:
+      context: ../services/task-service
+      dockerfile: Dockerfile
+    container_name: task-service-green
+    environment:
+      - PORT=5003
+      - NODE_ENV=production
+      - DB_HOST=postgres-green
+      - DB_PORT=5432
+      - DB_NAME=task_db
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres123
+      - JWT_SECRET=your_super_secret_jwt_key_change_in_production
+    depends_on:
+      postgres-green:
+        condition: service_healthy
+    networks:
+      - taskmanager-green-net
+
+  notification-service-green:
+    build:
+      context: ../services/notification-service
+      dockerfile: Dockerfile
+    container_name: notification-service-green
+    environment:
+      - PORT=5004
+      - NODE_ENV=production
+      - DB_HOST=postgres-green
+      - DB_PORT=5432
+      - DB_NAME=notification_db
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres123
+      - JWT_SECRET=your_super_secret_jwt_key_change_in_production
+    depends_on:
+      postgres-green:
+        condition: service_healthy
+    networks:
+      - taskmanager-green-net
+
+  api-gateway-green:
+    build:
+      context: ../services/api-gateway
+      dockerfile: Dockerfile
+    container_name: api-gateway-green
+    ports:
+      - "5100:5000"
+    environment:
+      - PORT=5000
+      - NODE_ENV=production
+      - AUTH_SERVICE_URL=http://auth-service-green:5001
+      - USER_SERVICE_URL=http://user-service-green:5002
+      - TASK_SERVICE_URL=http://task-service-green:5003
+      - NOTIFICATION_SERVICE_URL=http://notification-service-green:5004
+      - JWT_SECRET=your_super_secret_jwt_key_change_in_production
+    depends_on:
+      - auth-service-green
+      - user-service-green
+      - task-service-green
+      - notification-service-green
+    networks:
+      - taskmanager-green-net
+
+  frontend-green:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    container_name: frontend-green
+    ports:
+      - "8090:3000"
+    environment:
+      - VITE_API_URL=http://localhost:5100
+    networks:
+      - taskmanager-green-net
+
+networks:
+  taskmanager-green-net:
+    name: taskmanager-green-net
+    driver: bridge
+
+volumes:
+  postgres_data_green:
+    name: postgres_data_green
