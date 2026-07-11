@@ -1,0 +1,57 @@
+---
+# ── switch-traffic/tasks/main.yml ──────────────────────────────────
+# Milestone 7 + 8: Switches Nginx to point at the target environment.
+# Uses a hot-reload (nginx -s reload) — zero downtime.
+# ──────────────────────────────────────────────────────────────────
+
+- name: Back up the current active Nginx config
+  command: >
+    docker exec {{ nginx_container }}
+    cp /etc/nginx/conf.d/active.conf /etc/nginx/conf.d/active.conf.bak
+  ignore_errors: yes
+
+- name: Switch active.conf to target environment ({{ target_env }})
+  command: >
+    docker exec {{ nginx_container }}
+    cp /etc/nginx/conf.d/{{ target_env }}.conf /etc/nginx/conf.d/active.conf
+
+- name: Validate new Nginx configuration syntax
+  command: docker exec {{ nginx_container }} nginx -t
+  register: nginx_test
+  ignore_errors: yes
+
+- name: "[FAIL] Nginx config syntax error — aborting switch"
+  fail:
+    msg: "❌ nginx -t returned errors. Will not reload. Check configuration."
+  when: nginx_test.rc != 0
+
+- name: Hot-reload Nginx — zero-downtime traffic switch
+  command: docker exec {{ nginx_container }} nginx -s reload
+  when: nginx_test.rc == 0
+
+- name: Post-switch smoke test via Nginx on port 80
+  uri:
+    url: "http://127.0.0.1:80"
+    method: GET
+    status_code: 200
+    timeout: 5
+  register: smoke_test
+  retries: 5
+  delay: 2
+  ignore_errors: yes
+
+- name: "[FAIL] Smoke test failed — triggering rollback"
+  fail:
+    msg: "❌ Smoke test failed after switching to [{{ target_env | upper }}]. Rolling back..."
+  when: smoke_test.status is not defined or smoke_test.status != 200
+
+- name: Decommission old active environment ({{ active_env }})
+  command: docker compose -f docker-compose.{{ active_env }}.yml down
+  args:
+    chdir: "{{ docker_dir }}"
+  when: smoke_test.status == 200
+
+- name: "[DONE] Traffic successfully switched to {{ target_env | upper }}"
+  debug:
+    msg: "✅ Nginx now routes all traffic to [{{ target_env | upper }}] (port {{ target_port }}). [{{ active_env | upper }}] has been decommissioned."
+  when: smoke_test.status == 200

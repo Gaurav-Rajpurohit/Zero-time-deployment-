@@ -1,0 +1,39 @@
+---
+# ── health-check/tasks/main.yml ────────────────────────────────────
+# Milestones 8 + 9: Polls the target environment's /health endpoint.
+# Deployment is BLOCKED if any service is unhealthy.
+# ──────────────────────────────────────────────────────────────────
+
+- name: Grace period — allow services to initialise
+  pause:
+    seconds: 5
+
+- name: "[GATE] Poll API Gateway health on target environment (port {{ target_port }})"
+  uri:
+    url: "http://127.0.0.1:{{ target_port }}/health"
+    method: GET
+    status_code: 200
+    timeout: "{{ health_check_timeout }}"
+  register: health_response
+  until: health_response.status == 200
+  retries: "{{ health_check_retries }}"
+  delay: "{{ health_check_delay }}"
+  ignore_errors: yes
+
+- name: Display health check response
+  debug:
+    var: health_response.json
+  when: health_response.status is defined and health_response.status == 200
+
+- name: "[FAIL] Abort deployment — target environment is UNHEALTHY"
+  fail:
+    msg: |
+      ❌ Health check FAILED for [{{ target_env | upper }}] on port {{ target_port }}.
+      All services must be healthy before traffic can switch.
+      Triggering automatic rollback...
+  when: health_response.status is not defined or health_response.status != 200
+
+- name: "[PASS] Health gate passed — proceeding to traffic switch"
+  debug:
+    msg: "✅ All services healthy on [{{ target_env | upper }}]. Safe to switch traffic."
+  when: health_response.status == 200

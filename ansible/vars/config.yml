@@ -1,0 +1,24 @@
+# ──────────────────────────────────────────────────
+# Project Paths
+# ──────────────────────────────────────────────────
+project_root: "/home/gaurav176/Desktop/taskmanager"
+docker_dir: "{{ project_root }}/docker"
+nginx_dir: "{{ project_root }}/nginx"
+
+# ──────────────────────────────────────────────────
+# Blue-Green Port Mapping
+# ──────────────────────────────────────────────────
+blue_port: 8080
+green_port: 8090
+
+# ──────────────────────────────────────────────────
+# Nginx Container
+# ──────────────────────────────────────────────────
+nginx_container: "nginx-proxy"
+
+# ──────────────────────────────────────────────────
+# Health Check Settings
+# ──────────────────────────────────────────────────
+health_check_retries: 20
+health_check_delay: 3
+health_check_timeout: 5

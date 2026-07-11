@@ -1,0 +1,31 @@
+---
+# ── rollback/tasks/main.yml ────────────────────────────────────────
+# Milestone 10: Automatic rollback if deployment or health check fails.
+# Restores Nginx backup and stops the failed target environment.
+# ──────────────────────────────────────────────────────────────────
+
+- name: Restore Nginx config from backup (switch back to {{ active_env }})
+  command: >
+    docker exec {{ nginx_container }}
+    cp /etc/nginx/conf.d/active.conf.bak /etc/nginx/conf.d/active.conf
+  ignore_errors: yes
+
+- name: Reload Nginx to restore original traffic routing
+  command: docker exec {{ nginx_container }} nginx -s reload
+  ignore_errors: yes
+
+- name: Stop failed target environment ({{ target_env }})
+  command: docker compose -f docker-compose.{{ target_env }}.yml down
+  args:
+    chdir: "{{ docker_dir }}"
+  ignore_errors: yes
+
+- name: "[ROLLBACK COMPLETE] System restored to stable {{ active_env | upper }} environment"
+  debug:
+    msg: |
+      🔄 AUTOMATIC ROLLBACK COMPLETE
+      ================================
+      Failed environment : {{ target_env | upper }} (port {{ target_port }})
+      Stable environment : {{ active_env | upper }} (port {{ active_port }})
+      Nginx now routes   : → {{ active_env | upper }}
+      Action taken       : Failed containers stopped, traffic restored.

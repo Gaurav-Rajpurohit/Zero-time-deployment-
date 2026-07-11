@@ -1,0 +1,21 @@
+---
+# ── deploy-blue/tasks/main.yml ─────────────────────────────────────
+# Brings up the Blue environment (port 8080)
+# ──────────────────────────────────────────────────────────────────
+
+- name: Build and start Blue environment
+  command: docker compose -f docker-compose.blue.yml up -d --build
+  args:
+    chdir: "{{ docker_dir }}"
+
+- name: Wait for Blue postgres to be healthy
+  command: docker inspect --format='{{ "{{" }}.State.Health.Status{{ "}}" }}' postgres-blue
+  register: blue_pg_health
+  until: blue_pg_health.stdout == "healthy"
+  retries: 30
+  delay: 2
+  changed_when: false
+
+- name: Show Blue environment status
+  debug:
+    msg: "✅ Blue environment started. Frontend reachable at http://localhost:{{ blue_port }}"
