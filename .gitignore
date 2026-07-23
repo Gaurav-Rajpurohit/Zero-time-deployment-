@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Logs & Environment
+*.log
+.env
+.env.local
+
+# Temporary Benchmark Run Manifests & Data
+scripts/trial_tmp_*.json
+scripts/sweep_tmp_*.json
+scripts/write_manifest.json
+scripts/audit_report.json
+
+# OS / Editor Files
+.DS_Store
+.vscode/
+.idea/

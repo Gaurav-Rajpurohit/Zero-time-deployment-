@@ -1,31 +1,48 @@
 ---
-# ── rollback/tasks/main.yml ────────────────────────────────────────
-# Milestone 10: Automatic rollback if deployment or health check fails.
-# Restores Nginx backup and stops the failed target environment.
-# ──────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────
+# Rollback Role
+# Restores traffic to the previously active environment
+# ─────────────────────────────────────────────────────────────
 
-- name: Restore Nginx config from backup (switch back to {{ active_env }})
+- name: Restore active nginx configuration
   command: >
     docker exec {{ nginx_container }}
-    cp /etc/nginx/conf.d/active.conf.bak /etc/nginx/conf.d/active.conf
+    cp /etc/nginx/conf.d/{{ active_env }}.conf /etc/nginx/conf.d/active.conf
+
+- name: Validate nginx configuration
+  command: docker exec {{ nginx_container }} nginx -t
+  register: nginx_test
   ignore_errors: yes
 
-- name: Reload Nginx to restore original traffic routing
+- name: Reload nginx
   command: docker exec {{ nginx_container }} nginx -s reload
+  when: nginx_test.rc == 0
+
+- name: Verify rollback
+  uri:
+    url: http://127.0.0.1/health
+    method: GET
+    status_code: 200
+    timeout: 10
+  register: rollback_health
+  retries: 10
+  delay: 2
+  until:
+    - rollback_health.status == 200
+    - rollback_health.json.success
   ignore_errors: yes
 
-- name: Stop failed target environment ({{ target_env }})
+- name: Stop failed environment
   command: docker compose -f docker-compose.{{ target_env }}.yml down
   args:
     chdir: "{{ docker_dir }}"
   ignore_errors: yes
 
-- name: "[ROLLBACK COMPLETE] System restored to stable {{ active_env | upper }} environment"
+- name: Rollback complete
   debug:
     msg: |
-      🔄 AUTOMATIC ROLLBACK COMPLETE
-      ================================
-      Failed environment : {{ target_env | upper }} (port {{ target_port }})
-      Stable environment : {{ active_env | upper }} (port {{ active_port }})
-      Nginx now routes   : → {{ active_env | upper }}
-      Action taken       : Failed containers stopped, traffic restored.
+      =====================================
+      🔄 ROLLBACK COMPLETED
+      Active Environment : {{ active_env | upper }}
+      Failed Environment : {{ target_env | upper }}
+      =====================================

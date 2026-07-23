@@ -1,0 +1,31 @@
+version: '3.8'
+
+services:
+  postgres-shared:
+    image: postgres:15-alpine
+    container_name: postgres-shared
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres123
+      POSTGRES_DB: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data_shared:/var/lib/postgresql/data
+      - ./init-db.sh:/docker-entrypoint-initdb.d/init-db.sh
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - taskmanager-shared-net
+
+networks:
+  taskmanager-shared-net:
+    name: taskmanager-shared-net
+    driver: bridge
+
+volumes:
+  postgres_data_shared:
+    name: postgres_data_shared

@@ -6,15 +6,21 @@ docker_dir: "{{ project_root }}/docker"
 nginx_dir: "{{ project_root }}/nginx"
 
 # ──────────────────────────────────────────────────
-# Blue-Green Port Mapping
+# Frontend Ports
 # ──────────────────────────────────────────────────
 blue_port: 8080
 green_port: 8090
 
 # ──────────────────────────────────────────────────
+# API Gateway Ports
+# ──────────────────────────────────────────────────
+blue_gateway_port: 5000
+green_gateway_port: 5100
+
+# ──────────────────────────────────────────────────
 # Nginx Container
 # ──────────────────────────────────────────────────
-nginx_container: "nginx-proxy"
+nginx_container: "nginx"
 
 # ──────────────────────────────────────────────────
 # Health Check Settings

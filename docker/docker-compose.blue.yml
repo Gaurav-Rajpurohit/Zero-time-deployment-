@@ -137,10 +137,29 @@ services:
     networks:
       - taskmanager-blue-net
 
+  nginx:
+    build:
+      context: ../nginx
+      dockerfile: Dockerfile
+    container_name: nginx
+    ports:
+      - "80:80"
+    depends_on:
+      - frontend-blue
+      - api-gateway-blue
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - taskmanager-blue-net
+      - taskmanager-green-net
+
 networks:
   taskmanager-blue-net:
     name: taskmanager-blue-net
     driver: bridge
+
+  taskmanager-green-net:
+    external: true
 
 volumes:
   postgres_data_blue:

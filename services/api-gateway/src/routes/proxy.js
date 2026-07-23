@@ -1,57 +1,62 @@
-// proxy.js — Routes incoming requests to correct microservice
-// This is the CORE of the API Gateway
-
-const { createProxyMiddleware } = require('http-proxy-middleware');
+const express = require('express');
+const axios   = require('axios');
 const SERVICES = require('../config/services');
 const { verifyToken } = require('../middleware/auth');
 
-// Helper to create proxy with error handling
-const createProxy = (target, pathRewrite) => {
-  return createProxyMiddleware({
-    target,
-    changeOrigin: true,  // Changes host header to target URL
-    pathRewrite,
-    on: {
-      error: (err, req, res) => {
-        console.error(`Proxy error to ${target}:`, err.message);
-        res.status(503).json({
-          success: false,
-          message: 'Service temporarily unavailable',
-          service: target
-        });
+// Simple proxy function using axios instead of http-proxy-middleware
+const proxyRequest = (serviceUrl) => async (req, res) => {
+  try {
+    const url    = `${serviceUrl}${req.originalUrl}`;
+    const method = req.method.toLowerCase();
+
+    console.log(`→ ${req.method} ${req.originalUrl} → ${url}`);
+
+    const response = await axios({
+      method,
+      url,
+      data:    req.body,
+      headers: {
+        'Content-Type':  'application/json',
+        'Authorization': req.headers.authorization || '',
+        'x-user-id':     req.headers['x-user-id'] || '',
+        'x-user-email':  req.headers['x-user-email'] || '',
+        'x-user-role':   req.headers['x-user-role'] || '',
       },
-      proxyReq: (proxyReq, req) => {
-        // Log what we're forwarding
-        console.log(`→ Forwarding ${req.method} ${req.path} to ${target}`);
-      }
-    }
-  });
+      timeout: 10000,
+      validateStatus: () => true // Don't throw on any status code
+    });
+
+    // Forward the exact status and response from the service
+    return res.status(response.status).json(response.data);
+
+  } catch (error) {
+    console.error(`Proxy error:`, error.message);
+    return res.status(503).json({
+      success: false,
+      message: 'Service temporarily unavailable',
+      error:   error.message
+    });
+  }
 };
 
-// Build all proxy routes
 const setupProxyRoutes = (app) => {
+  // ── AUTH — public, no token needed ───────────────────────
+  app.use('/api/auth', proxyRequest(SERVICES.auth.url));
 
-  // ── AUTH ROUTES (public — no token required) ──────────────
-  app.use('/api/auth',
-    createProxy(SERVICES.auth.url)
-  );
-
-  // ── USER ROUTES (protected) ───────────────────────────────
+  // ── PROTECTED routes — verify token first ────────────────
   app.use('/api/users',
     verifyToken,
-    createProxy(SERVICES.user.url)
+    proxyRequest(SERVICES.user.url)
   );
 
-  // ── TASK ROUTES (protected) ───────────────────────────────
   app.use('/api/tasks',
     verifyToken,
-    createProxy(SERVICES.task.url)
+    proxyRequest(SERVICES.task.url)
   );
 
-  // ── NOTIFICATION ROUTES (protected) ──────────────────────
   app.use('/api/notifications',
     verifyToken,
-    createProxy(SERVICES.notification.url)
+    proxyRequest(SERVICES.notification.url)
   );
 };
 

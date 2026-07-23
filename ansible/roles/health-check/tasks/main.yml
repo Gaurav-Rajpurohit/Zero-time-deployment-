@@ -1,39 +1,52 @@
 ---
-# ── health-check/tasks/main.yml ────────────────────────────────────
-# Milestones 8 + 9: Polls the target environment's /health endpoint.
-# Deployment is BLOCKED if any service is unhealthy.
-# ──────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────
+# Health Check Role
+# Blocks deployment unless the target environment is healthy
+# ─────────────────────────────────────────────────────────────
 
-- name: Grace period — allow services to initialise
+- name: Wait for services to initialize
   pause:
     seconds: 5
 
-- name: "[GATE] Poll API Gateway health on target environment (port {{ target_port }})"
+- name: Determine Gateway Health URL
+  set_fact:
+    health_url: >-
+      {{
+        'http://127.0.0.1:5100/health'
+        if target_env == 'green'
+        else
+        'http://127.0.0.1:5000/health'
+      }}
+
+- name: Poll target API Gateway health
   uri:
-    url: "http://127.0.0.1:{{ target_port }}/health"
+    url: "{{ health_url }}"
     method: GET
     status_code: 200
     timeout: "{{ health_check_timeout }}"
   register: health_response
-  until: health_response.status == 200
+  until:
+    - health_response.status == 200
+    - health_response.json.success
   retries: "{{ health_check_retries }}"
   delay: "{{ health_check_delay }}"
-  ignore_errors: yes
 
-- name: Display health check response
+- name: Show Health Response
   debug:
     var: health_response.json
-  when: health_response.status is defined and health_response.status == 200
 
-- name: "[FAIL] Abort deployment — target environment is UNHEALTHY"
-  fail:
-    msg: |
-      ❌ Health check FAILED for [{{ target_env | upper }}] on port {{ target_port }}.
-      All services must be healthy before traffic can switch.
-      Triggering automatic rollback...
-  when: health_response.status is not defined or health_response.status != 200
-
-- name: "[PASS] Health gate passed — proceeding to traffic switch"
-  debug:
-    msg: "✅ All services healthy on [{{ target_env | upper }}]. Safe to switch traffic."
-  when: health_response.status == 200
+- name: Ensure every microservice is healthy
+  assert:
+    that:
+      - health_response.json.success
+      - health_response.json.services["auth-service"] == "healthy"
+      - health_response.json.services["user-service"] == "healthy"
+      - health_response.json.services["task-service"] == "healthy"
+      - health_response.json.services["notification-service"] == "healthy"
+    fail_msg: |
+      ❌ Health gate failed.
+      One or more services are unhealthy.
+      Deployment will rollback.
+    success_msg: |
+      ✅ All Green services are healthy.
+      Safe to switch traffic.

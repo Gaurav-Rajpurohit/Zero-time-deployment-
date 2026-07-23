@@ -1,0 +1,14 @@
+---
+- name: Restart Replica 1
+  community.docker.docker_container:
+    name: api-gateway-rolling-1
+    state: restarted
+
+- name: Wait for Replica 1 health
+  ansible.builtin.pause:
+    seconds: 3
+
+- name: Restart Replica 2
+  community.docker.docker_container:
+    name: api-gateway-rolling-2
+    state: restarted

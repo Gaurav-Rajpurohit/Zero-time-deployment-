@@ -8,70 +8,126 @@
 #
 # WHAT IT DOES:
 #   1. Detects which environment is currently active (Blue or Green)
-#   2. Deploys the INACTIVE environment (becomes the target)
-#   3. Health-checks the target — deployment STOPS if any service fails
-#   4. Switches Nginx traffic to target (nginx -s reload — zero downtime)
-#   5. On ANY failure → automatically rolls back to the stable environment
-#
-# MILESTONE COVERAGE: 8 (Automation) + 9 (Health Gates) + 10 (Rollback)
+#   2. Deploys the INACTIVE environment
+#   3. Runs health checks
+#   4. Switches Nginx traffic
+#   5. Rolls back automatically on failure
 # ══════════════════════════════════════════════════════════════════
 
 - name: Zero-Downtime Blue-Green Deployment
   hosts: all
+  gather_facts: true
+
   vars_files:
     - vars/config.yml
+
   vars:
-    # Detect active environment by checking which frontend port is live.
-    # Default: assume Blue is active → deploy to Green.
-    active_env: "{{ 'blue' if lookup('pipe', 'curl -s -o /dev/null -w \"%{http_code}\" http://localhost:8080 || echo 000') == '200' else 'green' }}"
+
+    # Detect active environment by reading nginx active.conf
+    active_env: >-
+      {{
+        'green'
+        if 'frontend-green'
+        in lookup(
+          'pipe',
+          'docker exec nginx cat /etc/nginx/conf.d/active.conf 2>/dev/null'
+        )
+        else
+        'blue'
+      }}
+
     target_env: "{{ 'green' if active_env == 'blue' else 'blue' }}"
+
     active_port: "{{ blue_port if active_env == 'blue' else green_port }}"
     target_port: "{{ green_port if target_env == 'green' else blue_port }}"
 
+    active_gateway_port: "{{ blue_gateway_port if active_env == 'blue' else green_gateway_port }}"
+    target_gateway_port: "{{ green_gateway_port if target_env == 'green' else blue_gateway_port }}"
+
   tasks:
+
     - name: Show deployment plan
       debug:
         msg: |
-          ══════════════════════════════════════════════════
-           DEPLOYMENT PLAN
-          ══════════════════════════════════════════════════
-           Active (stable) : {{ active_env | upper }} → port {{ active_port }}
-           Target (new)    : {{ target_env | upper }} → port {{ target_port }}
-          ══════════════════════════════════════════════════
+          ════════════════════════════════════════════════
+                  BLUE-GREEN DEPLOYMENT PLAN
+          ════════════════════════════════════════════════
+          Active Environment : {{ active_env | upper }}
+          Target Environment : {{ target_env | upper }}
 
-    - name: Main deployment block (with automatic rollback on failure)
+          Active Frontend : {{ active_port }}
+          Target Frontend : {{ target_port }}
+
+          Active Gateway  : {{ active_gateway_port }}
+          Target Gateway  : {{ target_gateway_port }}
+          ════════════════════════════════════════════════
+
+    - name: Deploy with automatic rollback
       block:
 
-        # ── STEP 1: Deploy target environment ─────────────────────
-        - name: "STEP 1 — Deploy {{ target_env | upper }} environment"
+        ################################################################
+        # STEP 1
+        ################################################################
+
+        - name: Deploy target environment
           include_role:
             name: "deploy-{{ target_env }}"
 
-        # ── STEP 2: Health gate — must pass before traffic switches ─
-        - name: "STEP 2 — Health gate for {{ target_env | upper }}"
+        ################################################################
+        # STEP 2
+        ################################################################
+
+        - name: Health check
           include_role:
             name: health-check
 
-        # ── STEP 3: Switch Nginx traffic ──────────────────────────
-        - name: "STEP 3 — Switch Nginx traffic to {{ target_env | upper }}"
+        ################################################################
+        # STEP 3
+        ################################################################
+
+        - name: Switch traffic
           include_role:
             name: switch-traffic
 
-        - name: Deployment complete
+        ################################################################
+        # DONE
+        ################################################################
+
+        - name: Deployment completed
           debug:
             msg: |
-              ══════════════════════════════════════════════════
-               ✅ DEPLOYMENT SUCCESSFUL
-               Traffic is now routed to [{{ target_env | upper }}]
-               Old [{{ active_env | upper }}] environment has been decommissioned.
-              ══════════════════════════════════════════════════
+              ===================================================
+                     DEPLOYMENT SUCCESSFUL
+              ===================================================
+
+              Previous Environment : {{ active_env | upper }}
+
+              Current Environment  : {{ target_env | upper }}
+
+              Nginx traffic successfully switched.
+
+              ===================================================
 
       rescue:
-        # ── AUTO-ROLLBACK triggered on any failure ─────────────────
-        - name: "⚠ FAILURE DETECTED — Triggering automatic rollback"
-          debug:
-            msg: "A failure occurred. Rolling back to stable [{{ active_env | upper }}] environment..."
 
-        - name: Execute rollback
+        - name: Deployment failed
+          debug:
+            msg: |
+              ===================================================
+                  DEPLOYMENT FAILED
+              ===================================================
+
+              Rolling back to {{ active_env | upper }}
+
+              ===================================================
+
+        - name: Rollback
           include_role:
             name: rollback
+
+      always:
+
+        - name: Final active environment
+          debug:
+            msg: |
+              Deployment workflow finished.

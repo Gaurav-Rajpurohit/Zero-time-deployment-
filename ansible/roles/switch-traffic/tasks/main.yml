@@ -1,57 +1,67 @@
 ---
-# ── switch-traffic/tasks/main.yml ──────────────────────────────────
-# Milestone 7 + 8: Switches Nginx to point at the target environment.
-# Uses a hot-reload (nginx -s reload) — zero downtime.
-# ──────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────
+# Switch Nginx Traffic Role
+# Performs zero-downtime Blue → Green (or Green → Blue) switch
+# ─────────────────────────────────────────────────────────────
 
-- name: Back up the current active Nginx config
+- name: Backup current active configuration
   command: >
     docker exec {{ nginx_container }}
     cp /etc/nginx/conf.d/active.conf /etc/nginx/conf.d/active.conf.bak
   ignore_errors: yes
 
-- name: Switch active.conf to target environment ({{ target_env }})
+- name: Switch active configuration to {{ target_env }}
   command: >
     docker exec {{ nginx_container }}
     cp /etc/nginx/conf.d/{{ target_env }}.conf /etc/nginx/conf.d/active.conf
 
-- name: Validate new Nginx configuration syntax
+- name: Validate nginx configuration
   command: docker exec {{ nginx_container }} nginx -t
   register: nginx_test
-  ignore_errors: yes
 
-- name: "[FAIL] Nginx config syntax error — aborting switch"
+- name: Abort if nginx configuration is invalid
   fail:
-    msg: "❌ nginx -t returned errors. Will not reload. Check configuration."
+    msg: |
+      ❌ nginx configuration test failed.
+      Traffic was NOT switched.
   when: nginx_test.rc != 0
 
-- name: Hot-reload Nginx — zero-downtime traffic switch
+- name: Reload nginx
   command: docker exec {{ nginx_container }} nginx -s reload
   when: nginx_test.rc == 0
 
-- name: Post-switch smoke test via Nginx on port 80
+- name: Wait for nginx to finish reload
+  pause:
+    seconds: 2
+
+- name: Verify application through nginx
   uri:
-    url: "http://127.0.0.1:80"
+    url: http://127.0.0.1/health
     method: GET
     status_code: 200
-    timeout: 5
-  register: smoke_test
-  retries: 5
+    timeout: 10
+  register: nginx_health
+  retries: 10
   delay: 2
-  ignore_errors: yes
+  until:
+    - nginx_health.status == 200
+    - nginx_health.json.success
 
-- name: "[FAIL] Smoke test failed — triggering rollback"
-  fail:
-    msg: "❌ Smoke test failed after switching to [{{ target_env | upper }}]. Rolling back..."
-  when: smoke_test.status is not defined or smoke_test.status != 200
+- name: Display health response
+  debug:
+    var: nginx_health.json
 
-- name: Decommission old active environment ({{ active_env }})
+- name: Stop previous environment
   command: docker compose -f docker-compose.{{ active_env }}.yml down
   args:
     chdir: "{{ docker_dir }}"
-  when: smoke_test.status == 200
+  when: nginx_health.json.success
 
-- name: "[DONE] Traffic successfully switched to {{ target_env | upper }}"
+- name: Deployment completed
   debug:
-    msg: "✅ Nginx now routes all traffic to [{{ target_env | upper }}] (port {{ target_port }}). [{{ active_env | upper }}] has been decommissioned."
-  when: smoke_test.status == 200
+    msg: |
+      =====================================
+      ✅ TRAFFIC SWITCH SUCCESSFUL
+      Active Environment : {{ target_env | upper }}
+      Previous Environment : {{ active_env | upper }} (stopped)
+      =====================================

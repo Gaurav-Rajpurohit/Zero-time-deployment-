@@ -1,0 +1,48 @@
+---
+- name: Deploy Green stack for Canary
+  community.docker.docker_compose_v2:
+    project_src: "{{ project_root }}/docker"
+    files:
+      - docker-compose.green.yml
+    state: present
+
+- name: Switch Nginx to 10% Canary traffic
+  ansible.builtin.copy:
+    src: "{{ project_root }}/nginx/canary-10.conf"
+    dest: "{{ project_root }}/nginx/active.conf"
+    remote_src: true
+
+- name: Reload Nginx (10% Canary)
+  community.docker.docker_container_exec:
+    container: nginx
+    command: nginx -s reload
+
+- name: Pause at 10% Canary
+  ansible.builtin.pause:
+    seconds: 2
+
+- name: Switch Nginx to 50% Canary traffic
+  ansible.builtin.copy:
+    src: "{{ project_root }}/nginx/canary-50.conf"
+    dest: "{{ project_root }}/nginx/active.conf"
+    remote_src: true
+
+- name: Reload Nginx (50% Canary)
+  community.docker.docker_container_exec:
+    container: nginx
+    command: nginx -s reload
+
+- name: Pause at 50% Canary
+  ansible.builtin.pause:
+    seconds: 2
+
+- name: Switch Nginx to 100% Green traffic
+  ansible.builtin.copy:
+    src: "{{ project_root }}/nginx/green.conf"
+    dest: "{{ project_root }}/nginx/active.conf"
+    remote_src: true
+
+- name: Reload Nginx (100% Green)
+  community.docker.docker_container_exec:
+    container: nginx
+    command: nginx -s reload

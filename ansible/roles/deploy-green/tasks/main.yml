@@ -1,14 +1,14 @@
 ---
-# ── deploy-green/tasks/main.yml ────────────────────────────────────
-# Brings up the Green environment (port 8090)
-# ──────────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────
+# Deploy Green Environment
+# ─────────────────────────────────────────────────────────────
 
 - name: Build and start Green environment
   command: docker compose -f docker-compose.green.yml up -d --build
   args:
     chdir: "{{ docker_dir }}"
 
-- name: Wait for Green postgres to be healthy
+- name: Wait for Green PostgreSQL
   command: docker inspect --format='{{ "{{" }}.State.Health.Status{{ "}}" }}' postgres-green
   register: green_pg_health
   until: green_pg_health.stdout == "healthy"
@@ -16,6 +16,19 @@
   delay: 2
   changed_when: false
 
+- name: Wait for API Gateway to start
+  uri:
+    url: "http://localhost:{{ green_gateway_port }}/health"
+    method: GET
+    status_code: 200
+  register: gateway_health
+  retries: 30
+  delay: 2
+  until: gateway_health.status == 200
+
 - name: Show Green environment status
   debug:
-    msg: "✅ Green environment started. Frontend reachable at http://localhost:{{ green_port }}"
+    msg: |
+      ✅ Green environment started successfully.
+      Frontend : http://localhost:{{ green_port }}
+      Gateway  : http://localhost:{{ green_gateway_port }}
