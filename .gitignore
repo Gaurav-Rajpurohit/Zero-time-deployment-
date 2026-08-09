@@ -17,3 +17,6 @@ scripts/audit_report.json
 .DS_Store
 .vscode/
 .idea/
+
+# Paper & Docs (kept local only, not pushed to GitHub)
+docs/
